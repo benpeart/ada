@@ -43,7 +43,7 @@
 
 #define PIN_I2C_SDA 21       // MPU SDA pin
 #define PIN_I2C_SCL 22       // MPU SCL pin
-#define PIN_MPU_INTERRUPT 23 // MPU interrupt pin
+#define PIN_MPU_INTERRUPT 23 // MPU interrupt pin, RISING triggers interrupt
 
 extern Preferences preferences;
 
