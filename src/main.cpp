@@ -100,7 +100,22 @@ float BatteryVoltage()
 // ----- Main code
 void setup()
 {
+#ifdef DEBUG
     Serial.begin(115200);
+    while (!Serial)
+        ; // wait for serial port to connect. Needed for native USB port only
+    DB_PRINTLN("\nStarting Ada on " + String(ARDUINO_BOARD));
+
+    // debug info about the ESP32 we are running on
+    DB_PRINTLN("ESP32 Chip Model: " + String(ESP.getChipModel()));
+    DB_PRINTLN("ESP32 Chip Revision: " + String(ESP.getChipRevision()));
+    DB_PRINTLN("ESP32 Chip Cores: " + String(ESP.getChipCores()));
+    DB_PRINTLN("ESP32 CPU Frequency: " + String(ESP.getCpuFreqMHz()) + " MHz");
+    DB_PRINTLN("ESP32 Flash Size: " + String(ESP.getFlashChipSize() / (1024 * 1024)) + " MB");
+    DB_PRINTLN("ESP32 Flash Speed: " + String(ESP.getFlashChipSpeed() / 1000000) + " MHz");
+    DB_PRINTLN("ESP32 PSRAM Size: " + String(ESP.getPsramSize()));
+    DB_PRINTLN("ESP32 Free PSRAM: " + String(ESP.getFreePsram()));
+#endif // DEBUG
 
     // Init preferences EEPROM, if not done before
     preferences.begin(PREF_NAMESPACE, false); // false = RW-mode

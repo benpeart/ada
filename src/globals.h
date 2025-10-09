@@ -4,7 +4,7 @@
 // #define WIFI_CONNECTION
 // #define WEBSERVER
 // #define SERIALINPUT
-// #define MDNS // include MDNS support
+// #define MDNS_ENABLED    // include MDNS support
 // #define SPIFFSEDITOR // include the SPPIFFS editor
 // #define TMC2209 // TMC2209 stepper controller library (currently broken with V2 hardware, requires powering the TMC2209 logic pin with 3.3V)
 // #define DYNAMIC_MICROSTEPPING

@@ -2,9 +2,9 @@
 #include "globals.h"
 #ifdef WIFI_CONNECTION
 #include <WiFi.h>
-#ifdef MDNS
+#ifdef MDNS_ENABLED
 #include <ESPmDNS.h>
-#endif // MDNS
+#endif // MDNS_ENABLED
 #include <ArduinoOTA.h>
 #include "wificonnection.h"
 #include "webserver.h"
@@ -89,7 +89,7 @@ void WiFi_setup()
     DB_PRINTLN("Ready for OTA updates");
 
     // Start MDNS server
-#ifdef MDNS
+#ifdef MDNS_ENABLED
     if (MDNS.begin(robotName))
     {
         DB_PRINT("MDNS responder started, name: ");
@@ -102,7 +102,7 @@ void WiFi_setup()
 
     MDNS.addService("http", "tcp", 80);
     MDNS.addService("ws", "tcp", 81);
-#endif // MDNS
+#endif // MDNS_ENABLED
 }
 
 void WiFi_loop()
