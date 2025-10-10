@@ -5,59 +5,188 @@
 #ifdef MDNS_ENABLED
 #include <ESPmDNS.h>
 #endif // MDNS_ENABLED
+#ifdef ARDUINO_OTA
 #include <ArduinoOTA.h>
+#endif // ARDUINO_OTA
 #include "wificonnection.h"
 #include "webserver.h"
 #include "debug.h"
 
-char robotName[32] = "ada"; // -- Used as WiFi network name
+// WiFi constants based on IEEE 802.11 standard
+#define WIFI_SSID_MAX_LENGTH 32
+#define WIFI_PASSWORD_MAX_LENGTH 63
 
-void connectToWifi()
+// WiFi credentials
+char robotName[WIFI_SSID_MAX_LENGTH] = "ada"; // -- Used as WiFi host name
+static char wifiSSID[WIFI_SSID_MAX_LENGTH] = "IOT";
+static char wifiPassphrase[WIFI_PASSWORD_MAX_LENGTH + 1] = ""; // +1 for null terminator
+
+// WiFi roaming variables
+static unsigned long lastRoamCheck = 0;
+#define ROAM_CHECK_INTERVAL 30000     // Check every 30 seconds
+#define WEAK_SIGNAL_THRESHOLD -75     // dBm - consider signal weak below this
+#define ROAM_IMPROVEMENT_THRESHOLD 10 // dBm - must be at least 10dB better to switch
+
+bool connectToWiFi(const char *ssid = NULL, const char *password = NULL, const uint8_t *bssid = NULL)
 {
-    // Connect to Wifi and setup AP if known Wifi network cannot be found
-    boolean wifiConnected = 0;
-    if (preferences.getUInt("wifi_mode", 1) == 1)
+    // Use provided credentials or fall back to stored ones
+    ssid = ssid ? ssid : wifiSSID;
+    password = password ? password : wifiPassphrase;
+    if (bssid)
     {
-        char ssid[32] = "IOT";
-        char key[63] = "";
-        preferences.getString("wifi_ssid", ssid, sizeof(ssid));
-        preferences.getString("wifi_key", key, sizeof(key));
+        DB_PRINTF("Attempting to connect to '%s' with BSSID: %02X:%02X:%02X:%02X:%02X:%02X\n",
+                  ssid, bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5]);
+    }
+    else
+    {
+        DB_PRINTF("Attempting to connect to '%s'\n", ssid);
+    }
 
-        DB_PRINTF("Connecting to '%s'\n", ssid);
-        WiFi.mode(WIFI_STA);
-        WiFi.begin(ssid, key);
-        if (!(WiFi.waitForConnectResult() != WL_CONNECTED))
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(ssid, password, 0, bssid); // channel=0 (auto), specific BSSID
+
+    int attempts = 0;
+    while (WiFi.status() != WL_CONNECTED && attempts < 20)
+    { // 10 second timeout
+        delay(500);
+        attempts++;
+    }
+
+    if (WiFi.status() == WL_CONNECTED)
+    {
+        DB_PRINTF("Connected to AP '%s' with IP: %s, RSSI: %d dBm, BSSID: %s\n",
+                  ssid, WiFi.localIP().toString().c_str(), WiFi.RSSI(), WiFi.BSSIDstr().c_str());
+        return true;
+    }
+    else
+    {
+        DB_PRINTF("Failed to connect to AP '%s'\n", ssid);
+        return false;
+    }
+}
+
+void scanAndRoam()
+{
+    int currentRSSI = WiFi.RSSI();
+    String currentBSSID = WiFi.BSSIDstr();
+
+    DB_PRINTF("Current connection - SSID: %s, RSSI: %d dBm, BSSID: %s\n",
+              WiFi.SSID().c_str(), currentRSSI, currentBSSID.c_str());
+
+    // Only roam if signal is weak
+    if (currentRSSI > WEAK_SIGNAL_THRESHOLD)
+    {
+        DB_PRINTF("Signal strength good (%d dBm), no roaming needed\n", currentRSSI);
+        return;
+    }
+
+    DB_PRINTF("Signal weak (%d dBm), scanning for better access points...\n", currentRSSI);
+    int numNetworks = WiFi.scanNetworks();
+    if (numNetworks == 0)
+    {
+        DB_PRINTLN("No networks found during scan");
+        return;
+    }
+
+    int bestRSSI = currentRSSI;
+    String bestBSSID = "";
+    uint8_t bestBSSIDBytes[6]; // Store BSSID as bytes for WiFi.begin()
+    bool foundBetter = false;
+
+    // Look for all access points with our target SSID
+    for (int i = 0; i < numNetworks; i++)
+    {
+        String scannedSSID = WiFi.SSID(i);
+        int scannedRSSI = WiFi.RSSI(i);
+        String scannedBSSID = WiFi.BSSIDstr(i);
+
+        // Check if this is our target SSID and has better signal
+        if (scannedSSID.equals(wifiSSID))
         {
-            DB_PRINT("Connected to WiFi with IP address: ");
-            DB_PRINTLN(WiFi.localIP());
-            wifiConnected = 1;
+            DB_PRINTF("Found AP: SSID=%s, RSSI=%d dBm, BSSID=%s",
+                      scannedSSID.c_str(), scannedRSSI, scannedBSSID.c_str());
+
+            if (scannedBSSID.equals(currentBSSID))
+            {
+                DB_PRINTLN(" (current AP)");
+            }
+            else if (scannedRSSI > (bestRSSI + ROAM_IMPROVEMENT_THRESHOLD))
+            {
+                bestRSSI = scannedRSSI;
+                bestBSSID = scannedBSSID;
+                // Get BSSID as byte array for WiFi.begin()
+                uint8_t *scannedBSSIDBytes = WiFi.BSSID(i);
+                memcpy(bestBSSIDBytes, scannedBSSIDBytes, 6);
+                foundBetter = true;
+                DB_PRINTF(" (BETTER - improvement: %d dBm)\n", scannedRSSI - currentRSSI);
+            }
+            else
+            {
+                DB_PRINTLN(" (not significantly better)");
+            }
+        }
+    }
+
+    // Switch to better access point if found
+    if (foundBetter)
+    {
+        DB_PRINTF("Roaming to better AP: RSSI %d->%d dBm (improvement: %d dBm), BSSID: %s->%s\n",
+                  currentRSSI, bestRSSI, bestRSSI - currentRSSI, currentBSSID.c_str(), bestBSSID.c_str());
+
+        WiFi.disconnect();
+        delay(1000);
+
+        // Try to connect to the specific stronger access point using BSSID
+        if (connectToWiFi(wifiSSID, wifiPassphrase, bestBSSIDBytes))
+        {
+            String newBSSID = WiFi.BSSIDstr();
+            int newRSSI = WiFi.RSSI();
+
+            if (newBSSID.equals(bestBSSID))
+            {
+                DB_PRINTF("Roaming successful! Connected to target AP (BSSID: %s, RSSI: %d dBm)\n",
+                          newBSSID.c_str(), newRSSI);
+            }
+            else
+            {
+                DB_PRINTF("Roaming partially successful - connected to different AP (BSSID: %s, RSSI: %d dBm)\n",
+                          newBSSID.c_str(), newRSSI);
+            }
         }
         else
         {
-            DB_PRINTLN("Could not connect to known WiFi network");
+            DB_PRINTLN("Roaming to specific AP failed, trying general connection");
+            // Fall back to general connection (any AP with same SSID)
+            connectToWiFi();
         }
     }
-    if (!wifiConnected)
+    else
     {
-        DB_PRINTLN("Starting AP...");
-        WiFi.mode(WIFI_AP_STA);
-        // WiFi.softAPConfig(apIP, apIP, IPAddress(192,168,178,24));
-        WiFi.softAP(robotName);
-        DB_PRINTF("AP named '%s' started, IP address: %s\n", WiFi.softAPSSID(), WiFi.softAPIP().toString());
+        DB_PRINTLN("No better access points found for roaming");
     }
+
+    WiFi.scanDelete(); // Free scan results memory
 }
 
 void WiFi_setup()
 {
     // Read robot name
     preferences.getString("robot_name", robotName, sizeof(robotName));
-    DB_PRINTLN(robotName);
     WiFi.setHostname(robotName);
 
-    // Connect to Wifi and setup AP if known Wifi network cannot be found
-    connectToWifi();
+    // Load network credentials from preferences
+    preferences.getString("wifi_ssid", wifiSSID, sizeof(wifiSSID));
+    preferences.getString("wifi_key", wifiPassphrase, sizeof(wifiPassphrase));
+    DB_PRINTF("Loaded network credentials for SSID: %s\n", wifiSSID);
+
+    // Connect to Wifi
+    if (!connectToWiFi())
+    {
+        return; // Connection failed
+    }
 
     // Setup for OTA updates
+#ifdef ARDUINO_OTA
     ArduinoOTA.setHostname(robotName);
     ArduinoOTA
         .onStart([]()
@@ -87,6 +216,7 @@ void WiFi_setup()
 
     ArduinoOTA.begin();
     DB_PRINTLN("Ready for OTA updates");
+#endif // ARDUINO_OTA
 
     // Start MDNS server
 #ifdef MDNS_ENABLED
@@ -109,14 +239,28 @@ void WiFi_loop()
 {
     static uint8_t k = 0;
 
-    if ((WiFi.status() != WL_CONNECTED))
+    // Check connection status
+    if (WiFi.status() != WL_CONNECTED)
     {
         DB_PRINTLN(F("\nWiFi lost. Attempting to reconnect"));
-        connectToWifi();
+        connectToWiFi();
+        lastRoamCheck = millis(); // Reset roam timer after reconnection
+    }
+    else
+    {
+        // Periodically check for better networks to roam to
+        unsigned long now = millis();
+        if (now - lastRoamCheck >= ROAM_CHECK_INTERVAL)
+        {
+            lastRoamCheck = now;
+            scanAndRoam();
+        }
     }
 
     // check for OTA updates
+#ifdef ARDUINO_OTA
     ArduinoOTA.handle();
+#endif // ARDUINO_OTA
 }
 
 #else
