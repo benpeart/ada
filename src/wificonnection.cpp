@@ -180,9 +180,12 @@ void WiFi_setup()
     DB_PRINTF("Loaded network credentials for SSID: %s\n", wifiSSID);
 
     // Connect to Wifi
-    if (!connectToWiFi())
+    while (WiFi.status() != WL_CONNECTED)
     {
-        return; // Connection failed
+        if (!connectToWiFi())
+        {
+            delay(2000);
+        }
     }
 
     // Setup for OTA updates

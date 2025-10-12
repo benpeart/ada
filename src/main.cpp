@@ -33,6 +33,9 @@ Also, you have to publish all modifications.
 #include "xbox.h"
 #endif // INPUT_XBOX
 #include "debug.h"
+#ifdef MICRO_ROS
+#include "cmd_vel_subscriber.h"
+#endif // MICRO_ROS
 
 // TMC2209 Stepper driver
 #ifdef TMC2209
@@ -204,8 +207,10 @@ void setup()
     // setup the AsyncWebServer and WebSocketsServer
     WebServer_setup();
 
-    // setup the balanced controller task
-    BalanceController_setup();
+    // setup microROS
+#ifdef MICRO_ROS
+    cmd_vel_setup();
+#endif // MICRO_ROS
 
 // Setup PS3 controller
 #ifdef INPUT_PS3
@@ -216,6 +221,9 @@ void setup()
 #ifdef INPUT_XBOX
     Xbox_setup();
 #endif
+
+    // setup the balanced controller task
+    BalanceController_setup();
 
     DB_PRINTLN("Booted, ready for driving!");
 }
@@ -251,6 +259,9 @@ void loop()
 
     WiFi_loop();
     WebServer_loop();
+#ifdef MICRO_ROS
+    cmd_vel_loop();
+#endif // MICRO_ROS
     parseSerial();
 
     // Handle PS3 controller

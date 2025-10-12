@@ -2,7 +2,6 @@
 #define MYWEBSERVER_H
 
 #include <Arduino.h>
-#include <WebSocketsServer.h>
 
 // ----- Type definitions
 typedef union
