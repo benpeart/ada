@@ -228,12 +228,29 @@ void Disabled::loop(BalanceController *controller, float filterAngle, remoteCont
         remoteControl->disableControl = false; // Reset single action bool as it may have been set with a long press
     }
 
-    // detect if we've become vertical and transition to Position
-    if (!needToExitEnableZone && (abs(filterAngle) < angleEnableThreshold))
+    // Enforce a 30ms stable stand duration and gyro velocity check to prevent bounce triggers
+    static uint32_t stableStartTime = 0;
+    static float lastFilterAngle = filterAngle;
+    
+    // Calculate angular velocity in degrees per second
+    float angularVelocity = abs(filterAngle - lastFilterAngle) / dT;
+    lastFilterAngle = filterAngle;
+
+    // Transition if within the 5-degree zone AND moving slower than 15 degrees/second
+    if (!needToExitEnableZone && (abs(filterAngle) < angleEnableThreshold) && (angularVelocity < 15.0))
     {
-        DB_PRINTLN("Disabled->Position - Robot is standing");
-        controller->setState(Position::GetInstance(), filterAngle, remoteControl);
-        return;
+        if (stableStartTime == 0) {
+            stableStartTime = tNowMs;
+        } else if (tNowMs - stableStartTime > 30) {
+            DB_PRINTLN("Disabled->Position - Robot is standing");
+            stableStartTime = 0;
+            controller->setState(Position::GetInstance(), filterAngle, remoteControl);
+            return;
+        }
+    }
+    else 
+    {
+        stableStartTime = 0;
     }
 
     // Start self-right action when requested by remote control (stops when robot is upright)
@@ -361,7 +378,7 @@ void Position::loop(BalanceController *controller, float filterAngle, remoteCont
 #endif // FALL_DETECTION
 
     // if we just received speed input
-    if (tNowMs == controller->lastInputTime)
+    if ((tNowMs - controller->lastInputTime) < 50)
     {
         DB_PRINTLN("Position->Driving - Speed input from controller");
         controller->setState(Driving::GetInstance(), filterAngle, remoteControl);
