@@ -202,8 +202,8 @@ void Disabled::enter(BalanceController *controller, float filterAngle, remoteCon
     {
         DB_PRINTLN("Disabled::enter - set needToExitEnableZone");
         needToExitEnableZone = true;
-        
-        remoteControl.setDisableControl(false); 
+
+        remoteControl.setDisableControl(false);
     }
 
     digitalWrite(motEnablePin, HIGH); // disable driver in hardware
@@ -227,14 +227,14 @@ void Disabled::loop(BalanceController *controller, float filterAngle, remoteCont
     {
         DB_PRINTLN("Disabled::loop - clear needToExitEnableZone");
         needToExitEnableZone = false;
-        
+
         remoteControl.setDisableControl(false);
     }
 
     // Enforce a 30ms stable stand duration and gyro velocity check to prevent bounce triggers
     static uint32_t stableStartTime = 0;
     static float lastFilterAngle = filterAngle;
-    
+
     // Calculate angular velocity in degrees per second
     float angularVelocity = abs(filterAngle - lastFilterAngle) / dT;
     lastFilterAngle = filterAngle;
@@ -242,16 +242,19 @@ void Disabled::loop(BalanceController *controller, float filterAngle, remoteCont
     // Transition if within the 5-degree zone AND moving slower than 15 degrees/second
     if (!needToExitEnableZone && (abs(filterAngle) < angleEnableThreshold) && (angularVelocity < 15.0))
     {
-        if (stableStartTime == 0) {
+        if (stableStartTime == 0)
+        {
             stableStartTime = tNowMs;
-        } else if (tNowMs - stableStartTime > 30) {
+        }
+        else if (tNowMs - stableStartTime > 30)
+        {
             DB_PRINTLN("Disabled->Position - Robot is standing");
             stableStartTime = 0;
             controller->setState(Position::GetInstance(), filterAngle, rcSnapshot);
             return;
         }
     }
-    else 
+    else
     {
         stableStartTime = 0;
     }
@@ -274,10 +277,10 @@ void Disabled::exit(BalanceController *controller, float filterAngle, remoteCont
     pidPos.reset();
     pidSpeed.reset();
 #ifdef FALL_DETECTION
-    angleErrorIntegral = 0;                // Reset, otherwise the fall detection will be triggered immediately
-#endif // FALL_DETECTION    
-    needToExitEnableZone = false;          // Reset in case we self right
-    
+    angleErrorIntegral = 0;       // Reset, otherwise the fall detection will be triggered immediately
+#endif                            // FALL_DETECTION
+    needToExitEnableZone = false; // Reset in case we self right
+
     remoteControl.setDisableControl(false);
 }
 
@@ -322,10 +325,10 @@ void Driving::loop(BalanceController *controller, float filterAngle, remoteContr
     }
 #endif // FALL_DETECTION
 
-    // Switch to position control if no input is received for a certain amount of time
-    if (tNowMs - controller->lastInputTime > 2000)
+    // Switch to position control only after input ceases AND forward momentum is arrested
+    if ((tNowMs - controller->lastInputTime > 500) && (abs(controller->avgMotSpeedSum) < 30.0))
     {
-        DB_PRINTLN("Driving->Position - no driving input");
+        DB_PRINTLN("Driving->Position - no drivinginput, robot stopped");
         controller->setState(Position::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
@@ -421,7 +424,7 @@ void SelfRight::loop(BalanceController *controller, float filterAngle, remoteCon
 
     // Detect if robot is unable to stand. Concept: integrate angle controller error over time.
     // If absolute integrated error surpasses threshold, disable controller
-#ifdef FALL_DETECTION    
+#ifdef FALL_DETECTION
     angleErrorIntegral += (pidAngle.setpoint - pidAngle.input) * dT;
     if (abs(angleErrorIntegral) > angleErrorIntegralThresholdDuringSelfright)
     {
@@ -466,7 +469,7 @@ void BalanceController::setState(BalanceState *newState, float filterAngle, remo
 
     DB_PRINTF("BalanceController::setState leaving state %s\n", stateName(m_currentState));
     m_currentState->exit(this, filterAngle, rcSnapshot); // let the old state clean up after itself
-    m_currentState = newState;                              // actually change states
+    m_currentState = newState;                           // actually change states
     DB_PRINTF("BalanceController::setState entering state %s\n", stateName(m_currentState));
     m_currentState->enter(this, filterAngle, rcSnapshot); // let the new state initialize
 }
@@ -482,7 +485,7 @@ void BalanceController::loop()
         // Calculate true actual elapsed dt to eliminate integral drift in PID calculations
         float actual_dT = (float)(tNow - tLast) / 1000000.0;
         tLast = tNow;
-        
+
         // Update global dT reference for PID implementations
         dT = actual_dT;
 
@@ -513,12 +516,12 @@ void BalanceController_task(void *pvParameters)
 {
     // Subscribe this task to the Task Watchdog Timer
     esp_task_wdt_add(NULL);
-    
+
     while (true)
     {
         // run the balancing logic
         bc.loop();
-        
+
         esp_task_wdt_reset(); // Feed the watchdog
     }
 }
@@ -551,12 +554,11 @@ void BalanceController_setup()
 
     // Pin the critical balancing task strictly to Core 1 to avoid WiFi/BT ISR jitter on Core 0
     xTaskCreatePinnedToCore(
-        BalanceController_task, 
-        "BalanceController_task", 
-        2048, 
-        NULL, 
-        12, 
-        NULL, 
-        1
-    );
+        BalanceController_task,
+        "BalanceController_task",
+        2048,
+        NULL,
+        12,
+        NULL,
+        1);
 }
