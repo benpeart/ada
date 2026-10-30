@@ -39,8 +39,6 @@ geometry_msgs__msg__Twist cmd_vel_msg;
         }                                                                                                    \
     }
 
-extern remoteControlType remoteControl;
-
 // Callback function for cmd_vel messages - converts to differential drive commands
 /*
     Test with
@@ -75,15 +73,12 @@ void cmd_vel_callback(const void *msgin)
     // Convert to remoteControl format
     // speed: positive = forward, negative = backward
     // steer: positive = turn right, negative = turn left
-    remoteControl.speed = linear_x * linear_scale;
-    remoteControl.steer = angular_z * angular_scale;
-    
-    // Clamp values to valid range (-100 to +100)
-    remoteControl.speed = constrain(remoteControl.speed, -100.0f, 100.0f);
-    remoteControl.steer = constrain(remoteControl.steer, -100.0f, 100.0f);
+    float calcSpeed = constrain(linear_x * linear_scale, -100.0f, 100.0f);
+    float calcSteer = constrain(angular_z * angular_scale, -100.0f, 100.0f);
+    remoteControl.updateDriveInputs(calcSpeed, calcSteer);
 
     DB_PRINTF("cmd_vel: linear=%.3f angular=%.3f -> speed=%.1f steer=%.1f\n",
-              linear_x, angular_z, remoteControl.speed, remoteControl.steer);
+              linear_x, angular_z, calcSpeed, calcSteer);
 }
 
 rcl_ret_t cmd_vel_setup()

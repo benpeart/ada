@@ -19,6 +19,8 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 // ESP32 Pin Assignments
 
@@ -68,6 +70,93 @@ typedef struct
     bool selfRight = false;
     bool disableControl = false;
 } remoteControlType;
-extern remoteControlType remoteControl;
+
+class ThreadSafeRemoteControl {
+private:
+    remoteControlType data;
+    SemaphoreHandle_t mutex;
+
+public:
+    ThreadSafeRemoteControl() {
+        mutex = xSemaphoreCreateMutex();
+    }
+
+    // Return a thread-safe snapshot copy for the FSM to evaluate
+    remoteControlType getSnapshot() {
+        remoteControlType copy;
+        if (mutex != NULL) xSemaphoreTake(mutex, portMAX_DELAY);
+        copy = data;
+        if (mutex != NULL) xSemaphoreGive(mutex);
+        return copy;
+    }
+
+    // Safe individual field accessors/mutators
+    void setDisableControl(bool value) {
+        if (mutex != NULL) xSemaphoreTake(mutex, portMAX_DELAY);
+        data.disableControl = value;
+        if (mutex != NULL) xSemaphoreGive(mutex);
+    }
+    
+    void setSelfRight(bool value) {
+        if (mutex != NULL) xSemaphoreTake(mutex, portMAX_DELAY);
+        data.selfRight = value;
+        if (mutex != NULL) xSemaphoreGive(mutex);
+    }
+    
+    void setGains(float speedGain, float steerGain) {
+        if (mutex != NULL) xSemaphoreTake(mutex, portMAX_DELAY);
+        data.speedGain = speedGain;
+        data.steerGain = steerGain;
+        if (mutex != NULL) xSemaphoreGive(mutex);
+    }
+    
+    void updateSpeedOffset(float offsetChange) {
+        if (mutex != NULL) xSemaphoreTake(mutex, portMAX_DELAY);
+        data.speedOffset += offsetChange;
+        if (mutex != NULL) xSemaphoreGive(mutex);
+    }
+
+    // Allows external modules to update continuous drive inputs safely
+    void updateDriveInputs(float newSpeed, float newSteer) {
+        if (mutex != NULL) xSemaphoreTake(mutex, portMAX_DELAY);
+        data.speed = newSpeed;
+        data.steer = newSteer;
+        if (mutex != NULL) xSemaphoreGive(mutex);
+    }
+    
+    // Web UI explicit overrides
+    void setSpeed(float speed) {
+        if (mutex != NULL) xSemaphoreTake(mutex, portMAX_DELAY);
+        data.speed = speed;
+        if (mutex != NULL) xSemaphoreGive(mutex);
+    }
+    void setSteer(float steer) {
+        if (mutex != NULL) xSemaphoreTake(mutex, portMAX_DELAY);
+        data.steer = steer;
+        if (mutex != NULL) xSemaphoreGive(mutex);
+    }
+    
+    // Allow xbox to safely fetch and set offset limits
+    float getSpeedOffset() {
+        float val;
+        if (mutex != NULL) xSemaphoreTake(mutex, portMAX_DELAY);
+        val = data.speedOffset;
+        if (mutex != NULL) xSemaphoreGive(mutex);
+        return val;
+    }
+
+    // Allow disconnect routines to reset everything
+    void resetState() {
+        if (mutex != NULL) xSemaphoreTake(mutex, portMAX_DELAY);
+        data.speed = 0;
+        data.steer = 0;
+        data.speedGain = 1;
+        data.steerGain = 1;
+        data.speedOffset = 0.0;
+        if (mutex != NULL) xSemaphoreGive(mutex);
+    }
+};
+
+extern ThreadSafeRemoteControl remoteControl;
 
 #endif // GLOBALS_H

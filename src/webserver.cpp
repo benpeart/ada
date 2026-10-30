@@ -338,23 +338,18 @@ void webSocketEvent(uint8_t num, WStype_t type, uint8_t *payload, size_t length)
                 switch (c.cmd)
                 {
                 case 0:
-                    remoteControl.speed = c.val;
+                    remoteControl.setSpeed(c.val);
                     break;
                 case 1:
-                    remoteControl.steer = c.val;
+                    remoteControl.setSteer(c.val);
                     break;
                 case 2:
-                    remoteControl.selfRight = true;
+                    remoteControl.setSelfRight(true);
                     break;
                 case 3:
-                    remoteControl.disableControl = true;
+                    remoteControl.setDisableControl(true);
                     break;
                 }
-                // if (c.cmd==0) {
-                //   remoteControl.speed = c.val;
-                // } else if (c.cmd==1) {
-                //   remoteControl.steer = c.val;
-                // }
             }
         }
 

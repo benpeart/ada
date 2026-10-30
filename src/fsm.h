@@ -30,9 +30,9 @@ class BalanceController;
 class BalanceState
 {
 public:
-    virtual void enter(BalanceController *controller, float filterAngle, remoteControlType *remoteControl) = 0;
-    virtual void loop(BalanceController *controller, float filterAngle, remoteControlType *remoteControl) = 0;
-    virtual void exit(BalanceController *controller, float filterAngle, remoteControlType *remoteControl) = 0;
+    virtual void enter(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot) = 0;
+    virtual void loop(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot) = 0;
+    virtual void exit(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot) = 0;
 };
 
 class Disabled : public BalanceState
@@ -43,36 +43,36 @@ class Disabled : public BalanceState
 
 public:
     static Disabled *GetInstance();
-    void enter(BalanceController *controller, float filterAngle, remoteControlType *remoteControl);
-    void loop(BalanceController *controller, float filterAngle, remoteControlType *remoteControl);
-    void exit(BalanceController *controller, float filterAngle, remoteControlType *remoteControl);
+    void enter(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot);
+    void loop(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot);
+    void exit(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot);
 };
 
 class Driving : public BalanceState
 {
 public:
     static Driving *GetInstance();
-    void enter(BalanceController *controller, float filterAngle, remoteControlType *remoteControl);
-    void loop(BalanceController *controller, float filterAngle, remoteControlType *remoteControl);
-    void exit(BalanceController *controller, float filterAngle, remoteControlType *remoteControl) {};
+    void enter(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot);
+    void loop(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot);
+    void exit(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot) {};
 };
 
 class Position : public BalanceState
 {
 public:
     static Position *GetInstance();
-    void enter(BalanceController *controller, float filterAngle, remoteControlType *remoteControl);
-    void loop(BalanceController *controller, float filterAngle, remoteControlType *remoteControl);
-    void exit(BalanceController *controller, float filterAngle, remoteControlType *remoteControl) {};
+    void enter(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot);
+    void loop(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot);
+    void exit(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot) {};
 };
 
 class SelfRight : public BalanceState
 {
 public:
     static SelfRight *GetInstance();
-    void enter(BalanceController *controller, float filterAngle, remoteControlType *remoteControl);
-    void loop(BalanceController *controller, float filterAngle, remoteControlType *remoteControl);
-    void exit(BalanceController *controller, float filterAngle, remoteControlType *remoteControl) {};
+    void enter(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot);
+    void loop(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot);
+    void exit(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot) {};
 };
 
 class BalanceController
@@ -87,7 +87,7 @@ public:
     float avgMotSpeedSum = 0;
     uint32_t lastInputTime = 0;
 
-    void setState(BalanceState *newState, float filterAngle, remoteControlType *remoteControl);
+    void setState(BalanceState *newState, float filterAngle, remoteControlType *rcSnapshot);
     void loop();
 };
 

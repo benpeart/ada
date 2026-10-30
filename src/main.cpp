@@ -60,8 +60,8 @@ TMC2209Stepper tmcDriverRight(&SERIAL2_PORT, R_SENSE, DRIVER_ADDRESS_RIGHT); // 
 
 #endif // TMC2209
 
-// Remote control structure
-remoteControlType remoteControl;
+// Global class instantiation 
+ThreadSafeRemoteControl remoteControl;
 
 // -- EEPROM
 Preferences preferences;
@@ -249,9 +249,12 @@ void loop()
             DB_PRINTF("Battery voltage is critically low (%.1f). Entering deep sleep mode...\n", batteryVoltage);
             LED_set(LED_BATTERY, CRGB::Red);
 
-            // shut off the motors
-            bc.setState(Disabled::GetInstance(), 0, NULL);
+            // Dispatch shutdown flag safely
+            remoteControl.setDisableControl(true);
+            digitalWrite(motEnablePin, HIGH); // Disable stepper motors in hardware immediately
+
             LED_loop();
+            delay(100);             // Allow FSM task time to catch the updated flags gracefully
             esp_deep_sleep_start(); // Enter deep sleep mode
             return;
         }

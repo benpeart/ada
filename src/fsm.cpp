@@ -30,7 +30,6 @@
 #include "debug.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include <freertos/semphr.h>
 
 BalanceController bc;
 
@@ -193,15 +192,16 @@ Disabled *Disabled::GetInstance()
     return &m_singleton;
 }
 
-void Disabled::enter(BalanceController *controller, float filterAngle, remoteControlType *remoteControl)
+void Disabled::enter(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot)
 {
     // Used ensure we are out of the 'enabled' zone before exiting state Disabled if it was triggered by the controller.
     // Otherwise robot will immediately enter the "Position" mode when it detects we're still standing.
-    if (remoteControl && remoteControl->disableControl)
+    if (rcSnapshot && rcSnapshot->disableControl)
     {
         DB_PRINTLN("Disabled::enter - set needToExitEnableZone");
         needToExitEnableZone = true;
-        remoteControl->disableControl = false; // Reset single action bool
+        
+        remoteControl.setDisableControl(false); 
     }
 
     digitalWrite(motEnablePin, HIGH); // disable driver in hardware
@@ -211,7 +211,7 @@ void Disabled::enter(BalanceController *controller, float filterAngle, remoteCon
     motRight.speed = 0;
 }
 
-void Disabled::loop(BalanceController *controller, float filterAngle, remoteControlType *remoteControl)
+void Disabled::loop(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot)
 {
 #ifdef DEBUG_SPINNERS
     const char *spinner = ".oOo";
@@ -225,7 +225,8 @@ void Disabled::loop(BalanceController *controller, float filterAngle, remoteCont
     {
         DB_PRINTLN("Disabled::loop - clear needToExitEnableZone");
         needToExitEnableZone = false;
-        remoteControl->disableControl = false; // Reset single action bool as it may have been set with a long press
+        
+        remoteControl.setDisableControl(false);
     }
 
     // Enforce a 30ms stable stand duration and gyro velocity check to prevent bounce triggers
@@ -244,7 +245,7 @@ void Disabled::loop(BalanceController *controller, float filterAngle, remoteCont
         } else if (tNowMs - stableStartTime > 30) {
             DB_PRINTLN("Disabled->Position - Robot is standing");
             stableStartTime = 0;
-            controller->setState(Position::GetInstance(), filterAngle, remoteControl);
+            controller->setState(Position::GetInstance(), filterAngle, rcSnapshot);
             return;
         }
     }
@@ -254,15 +255,15 @@ void Disabled::loop(BalanceController *controller, float filterAngle, remoteCont
     }
 
     // Start self-right action when requested by remote control (stops when robot is upright)
-    if (remoteControl && remoteControl->selfRight)
+    if (rcSnapshot && rcSnapshot->selfRight)
     {
         DB_PRINTLN("Disabled->SelfRight - Self right command");
-        controller->setState(SelfRight::GetInstance(), filterAngle, remoteControl);
+        controller->setState(SelfRight::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
 }
 
-void Disabled::exit(BalanceController *controller, float filterAngle, remoteControlType *remoteControl)
+void Disabled::exit(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot)
 {
     // (re-)enable and reset stuff
     digitalWrite(motEnablePin, LOW); // enable driver in hardware
@@ -274,7 +275,8 @@ void Disabled::exit(BalanceController *controller, float filterAngle, remoteCont
     angleErrorIntegral = 0;                // Reset, otherwise the fall detection will be triggered immediately
 #endif // FALL_DETECTION    
     needToExitEnableZone = false;          // Reset in case we self right
-    remoteControl->disableControl = false; // Reset single action bool as it may have been set with a long press
+    
+    remoteControl.setDisableControl(false);
 }
 
 Driving *Driving::GetInstance()
@@ -283,18 +285,18 @@ Driving *Driving::GetInstance()
     return &m_singleton;
 }
 
-void Driving::enter(BalanceController *controller, float filterAngle, remoteControlType *remoteControl)
+void Driving::enter(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot)
 {
     pidSpeed.reset();
 }
 
-void Driving::loop(BalanceController *controller, float filterAngle, remoteControlType *remoteControl)
+void Driving::loop(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot)
 {
     // pressed kill-switch
-    if (remoteControl && remoteControl->disableControl)
+    if (rcSnapshot && rcSnapshot->disableControl)
     {
         DB_PRINTLN("Driving->Disabled - Disable command");
-        controller->setState(Disabled::GetInstance(), filterAngle, remoteControl);
+        controller->setState(Disabled::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
 
@@ -302,7 +304,7 @@ void Driving::loop(BalanceController *controller, float filterAngle, remoteContr
     if (abs(filterAngle) > angleDisableThreshold)
     {
         DB_PRINTLN("Driving->Disabled - Robot has fallen");
-        controller->setState(Disabled::GetInstance(), filterAngle, remoteControl);
+        controller->setState(Disabled::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
 
@@ -313,7 +315,7 @@ void Driving::loop(BalanceController *controller, float filterAngle, remoteContr
     if (abs(angleErrorIntegral) > angleErrorIntegralThreshold)
     {
         DB_PRINTLN("Driving->Disabled - Robot unable to stand");
-        controller->setState(Disabled::GetInstance(), filterAngle, remoteControl);
+        controller->setState(Disabled::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
 #endif // FALL_DETECTION
@@ -322,7 +324,7 @@ void Driving::loop(BalanceController *controller, float filterAngle, remoteContr
     if (tNowMs - controller->lastInputTime > 2000)
     {
         DB_PRINTLN("Driving->Position - no driving input");
-        controller->setState(Position::GetInstance(), filterAngle, remoteControl);
+        controller->setState(Position::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
 
@@ -340,28 +342,28 @@ Position *Position::GetInstance()
     return &m_singleton;
 }
 
-void Position::enter(BalanceController *controller, float filterAngle, remoteControlType *remoteControl)
+void Position::enter(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot)
 {
     motLeft.setStep(0);
     motRight.setStep(0);
     pidPos.reset();
 }
 
-void Position::loop(BalanceController *controller, float filterAngle, remoteControlType *remoteControl)
+void Position::loop(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot)
 {
     // pressed kill-switch
-    if (remoteControl && remoteControl->disableControl)
+    if (rcSnapshot && rcSnapshot->disableControl)
     {
         DB_PRINTLN("Position->Disabled - Disable command");
-        controller->setState(Disabled::GetInstance(), filterAngle, remoteControl);
+        controller->setState(Disabled::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
 
     // Detect robot has fallen if almost horizontal.
     if (abs(filterAngle) > angleDisableThreshold)
     {
-        DB_PRINTLN("Driving->Disabled - Robot has fallen");
-        controller->setState(Disabled::GetInstance(), filterAngle, remoteControl);
+        DB_PRINTLN("Position->Disabled - Robot has fallen"); // FIXED TYPO
+        controller->setState(Disabled::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
 
@@ -372,7 +374,7 @@ void Position::loop(BalanceController *controller, float filterAngle, remoteCont
     if (abs(angleErrorIntegral) > angleErrorIntegralThreshold)
     {
         DB_PRINTLN("Position->Disabled - Robot unable to stand");
-        controller->setState(Disabled::GetInstance(), filterAngle, remoteControl);
+        controller->setState(Disabled::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
 #endif // FALL_DETECTION
@@ -381,7 +383,7 @@ void Position::loop(BalanceController *controller, float filterAngle, remoteCont
     if ((tNowMs - controller->lastInputTime) < 50)
     {
         DB_PRINTLN("Position->Driving - Speed input from controller");
-        controller->setState(Driving::GetInstance(), filterAngle, remoteControl);
+        controller->setState(Driving::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
 
@@ -400,18 +402,18 @@ SelfRight *SelfRight::GetInstance()
     return &m_singleton;
 }
 
-void SelfRight::enter(BalanceController *controller, float filterAngle, remoteControlType *remoteControl)
+void SelfRight::enter(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot)
 {
-    remoteControl->selfRight = false; // Reset single action bool
+    remoteControl.setSelfRight(false);
 }
 
-void SelfRight::loop(BalanceController *controller, float filterAngle, remoteControlType *remoteControl)
+void SelfRight::loop(BalanceController *controller, float filterAngle, remoteControlType *rcSnapshot)
 {
     // pressed kill-switch
-    if (remoteControl && remoteControl->disableControl)
+    if (rcSnapshot && rcSnapshot->disableControl)
     {
         DB_PRINTLN("SelfRight->Disabled - Disable command");
-        controller->setState(Disabled::GetInstance(), filterAngle, remoteControl);
+        controller->setState(Disabled::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
 
@@ -422,7 +424,7 @@ void SelfRight::loop(BalanceController *controller, float filterAngle, remoteCon
     if (abs(angleErrorIntegral) > angleErrorIntegralThresholdDuringSelfright)
     {
         DB_PRINTLN("SelfRight->Disabled - Robot unable to stand");
-        controller->setState(Disabled::GetInstance(), filterAngle, remoteControl);
+        controller->setState(Disabled::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
 #endif // FALL_DETECTION
@@ -431,7 +433,7 @@ void SelfRight::loop(BalanceController *controller, float filterAngle, remoteCon
     if (abs(filterAngle) < angleEnableThreshold)
     {
         DB_PRINTLN("SelfRight->Position - Robot is standing");
-        controller->setState(Position::GetInstance(), filterAngle, remoteControl);
+        controller->setState(Position::GetInstance(), filterAngle, rcSnapshot);
         return;
     }
 
@@ -455,41 +457,50 @@ const char *stateName(BalanceState *state)
     return "Unknown";
 }
 
-void BalanceController::setState(BalanceState *newState, float filterAngle, remoteControlType *remoteControl)
+void BalanceController::setState(BalanceState *newState, float filterAngle, remoteControlType *rcSnapshot)
 {
     if (m_currentState == newState)
         return;
 
     DB_PRINTF("BalanceController::setState leaving state %s\n", stateName(m_currentState));
-    m_currentState->exit(this, filterAngle, remoteControl); // let the old state clean up after itself
+    m_currentState->exit(this, filterAngle, rcSnapshot); // let the old state clean up after itself
     m_currentState = newState;                              // actually change states
     DB_PRINTF("BalanceController::setState entering state %s\n", stateName(m_currentState));
-    m_currentState->enter(this, filterAngle, remoteControl); // let the new state initialize
+    m_currentState->enter(this, filterAngle, rcSnapshot); // let the new state initialize
 }
 
 void BalanceController::loop()
 {
-    static unsigned long tLast = 0;
+    static unsigned long tLast = micros();
     unsigned long tNow = micros();
     tNowMs = millis();
 
-    if (tNow - tLast > dT_MICROSECONDS)
+    if (tNow - tLast >= dT_MICROSECONDS)
     {
+        // Calculate true actual elapsed dt to eliminate integral drift in PID calculations
+        float actual_dT = (float)(tNow - tLast) / 1000000.0;
         tLast = tNow;
-        float filterAngle = Gyro_ReadSensor(dT);
+        
+        // Update global dT reference for PID implementations
+        dT = actual_dT;
+
+        float filterAngle = Gyro_ReadSensor(actual_dT);
+
+        // Fetch thread-safe snapshot from wrapper class
+        remoteControlType rcLocal = remoteControl.getSnapshot();
 
         // Use 'Expodential Smoothing' to improve driving behaviour by preventing abrupt changes in speed or direction
         // Scale speed down to 20% of the remoteControl.speed value as it is way to fast to control otherwise
         // TODO: may want to dampen steering input as smoothedSpeed increases
-        smoothedSpeed = speedAlphaConstant * remoteControl.speed / 5.0 + (1 - speedAlphaConstant) * smoothedSpeed;
-        smoothedSteer = steerAlphaConstant * remoteControl.steer + (1 - steerAlphaConstant) * smoothedSteer;
+        smoothedSpeed = speedAlphaConstant * rcLocal.speed / 5.0 + (1 - speedAlphaConstant) * smoothedSpeed;
+        smoothedSteer = steerAlphaConstant * rcLocal.steer + (1 - steerAlphaConstant) * smoothedSteer;
 
         // save the last speed input time (if it isn't just noise)
         if (abs(smoothedSpeed) >= 0.2)
             lastInputTime = tNowMs;
 
-        // Delegate the task of determining the next state to the current state
-        m_currentState->loop(this, filterAngle, &remoteControl);
+        // Delegate the task of determining the next state to the current state, using the snapshot
+        m_currentState->loop(this, filterAngle, &rcLocal);
 
         motLeft.update();
         motRight.update();
