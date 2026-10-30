@@ -7,6 +7,7 @@
 // -- IMU
 MPU6050 imu;
 
+#define I2C_TIMEOUT 10 // 10ms strict timeout for I2C bus operations
 #define GYRO_SENSITIVITY 65.5
 
 int16_t gyroOffset[3];
@@ -16,12 +17,56 @@ float angleOffset = 2.0;
 float gyroFilterConstant = 0.996;
 float gyroGain = 1.0;
 
+// Manual I2C bus recovery to clear locked SDA/SCL lines from EMI
+void I2C_Recover()
+{
+    DB_PRINTLN("I2C Bus Hung! Executing hardware recovery...");
+    Wire.end();
+
+    pinMode(PIN_I2C_SDA, OUTPUT);
+    pinMode(PIN_I2C_SCL, OUTPUT);
+    digitalWrite(PIN_I2C_SDA, HIGH);
+    digitalWrite(PIN_I2C_SCL, HIGH);
+    delayMicroseconds(10);
+
+    // Clock out 9 pulses to release the bus
+    for (int i = 0; i < 9; i++)
+    {
+        digitalWrite(PIN_I2C_SCL, LOW);
+        delayMicroseconds(5);
+        digitalWrite(PIN_I2C_SCL, HIGH);
+        delayMicroseconds(5);
+    }
+
+    // Generate a STOP condition
+    digitalWrite(PIN_I2C_SDA, LOW);
+    delayMicroseconds(5);
+    digitalWrite(PIN_I2C_SCL, LOW);
+    delayMicroseconds(5);
+    digitalWrite(PIN_I2C_SCL, HIGH);
+    delayMicroseconds(5);
+    digitalWrite(PIN_I2C_SDA, HIGH);
+    delay(1);
+
+    Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000UL);
+    Wire.setTimeOut(I2C_TIMEOUT); // strict timeout
+    imu.initialize();             // Reconfigure MPU6050
+}
+
 float Gyro_ReadSensor(float dT)
 {
     int16_t ax, ay, az, gx, gy, gz;
     float deltaGyroAngle;
 
+    uint32_t startRead = millis();
     imu.getMotion6(&ax, &ay, &az, &gx, &gy, &gz);
+
+    // Detect I2C timeouts/lockups natively by checking elapsed time instead of relying on Wire.lastError()
+    if ((millis() - startRead) >= I2C_TIMEOUT)
+    {
+        I2C_Recover();
+        return filterAngle; // Return the last known good angle to prevent PID spikes
+    }
 
     // use this pair if the MPU6050 is mounted in a breadboard across the width of the robot (row of pins to the back)
     accAngle = atan2f((float)ax, (float)az) * 180.0 / M_PI - angleOffset;
@@ -41,6 +86,8 @@ void Gyro_setup(float dT)
 {
     // Gyro setup (utilize maximum I2C bus speed supported by the MPU6050 - 400kHz)
     Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000UL);
+    Wire.setTimeOut(I2C_TIMEOUT); // Implement strict hardware timeout on I2C bus
+
     DB_PRINTLN(imu.testConnection());
     imu.initialize();
     imu.setFullScaleGyroRange(MPU6050_GYRO_FS_500);

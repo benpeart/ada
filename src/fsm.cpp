@@ -30,6 +30,8 @@
 #include "debug.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <esp_task_wdt.h>
+#include "soc/gpio_struct.h"
 
 BalanceController bc;
 
@@ -509,11 +511,27 @@ void BalanceController::loop()
 
 void BalanceController_task(void *pvParameters)
 {
+    // Subscribe this task to the Task Watchdog Timer
+    esp_task_wdt_add(NULL);
+    
     while (true)
     {
         // run the balancing logic
         bc.loop();
+        
+        esp_task_wdt_reset(); // Feed the watchdog
     }
+}
+
+// Watchdog ISR Fault Handler
+extern "C" void esp_task_wdt_isr_user_handler(void)
+{
+    // Immediately pull motEnablePin HIGH via direct GPIO register access to cut motor power
+#if motEnablePin < 32
+    GPIO.out_w1ts = (1 << motEnablePin);
+#else
+    GPIO.out1_w1ts.val = (1 << (motEnablePin - 32));
+#endif
 }
 
 void BalanceController_setup()
@@ -528,5 +546,17 @@ void BalanceController_setup()
     motLeft.init();
     motRight.init();
 
-    xTaskCreate(BalanceController_task, "BalanceController_task", 2048, NULL, 12, NULL);
+    // Initialize TWDT with 1 second timeout and enable panic handler
+    esp_task_wdt_init(1, true);
+
+    // Pin the critical balancing task strictly to Core 1 to avoid WiFi/BT ISR jitter on Core 0
+    xTaskCreatePinnedToCore(
+        BalanceController_task, 
+        "BalanceController_task", 
+        2048, 
+        NULL, 
+        12, 
+        NULL, 
+        1
+    );
 }

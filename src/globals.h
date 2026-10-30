@@ -10,7 +10,7 @@
 // #define TMC2209 // TMC2209 stepper controller library (currently broken with V2 hardware, requires powering the TMC2209 logic pin with 3.3V)
 // #define DYNAMIC_MICROSTEPPING
 // #define DEBUG_SPINNERS
-#define MICRO_ROS       // include micro-ROS support
+// #define MICRO_ROS       // include micro-ROS support
 // #define INPUT_PS3  // PS3 controller via bluetooth. Dependencies take up quite some program space!
 #define INPUT_XBOX // Xbox controller via bluetooth. Dependencies take up quite some program space!
 #define LED_LIGHTS
